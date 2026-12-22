@@ -24,6 +24,7 @@ namespace ArwConverter
         public string Status { get; set; }
         public string Color { get; set; }
         public string Hint { get; set; }
+        public bool Failed { get; set; }
     }
 
     internal sealed class Desktop
@@ -62,11 +63,16 @@ namespace ArwConverter
         {
             using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Main.xaml"))
                 ui = (Window)XamlReader.Load(stream);
-            Get<DataGrid>("Rows").ItemsSource = rows;
+            var grid = Get<DataGrid>("Rows");
+            grid.ItemsSource = rows;
+            var onlyFailed = Get<CheckBox>("OnlyFailed");
+            onlyFailed.Checked += (s, e) => grid.Items.Filter = item => ((QueueRow)item).Failed;
+            onlyFailed.Unchecked += (s, e) => grid.Items.Filter = null;
             var source = Get<TextBox>("Source");
             source.TextChanged += (s, e) =>
             {
                 if (Busy) return;
+                lastOutput = null;
                 inputs = new string[0];
                 jobs.Clear();
                 rows.Clear();
@@ -133,7 +139,7 @@ namespace ArwConverter
             lastOutput = null;
             Get<RadioButton>("Auto").IsEnabled = !replace;
             Get<TextBlock>("OutputLabel").Text = replace ? "报告目录" : "输出到";
-            Get<TextBlock>("Policy").Text = replace ? "原路径替换   ·   失败即停止" : "保留源文件   ·   跳过同名目标";
+            Get<TextBlock>("Policy").Text = replace ? "原路径替换   ·   单张失败后继续" : "保留源文件   ·   跳过同名目标";
             Btn("Destination").Content = replace ? "浏览报告目录" : "浏览输出目录";
             Btn("Open").Content = replace ? "查看报告" : "打开输出";
             Output.ToolTip = replace ? "这里只保存 CSV，照片在原路径逐张替换。" : "选择或输入独立的输出目录。";
@@ -165,6 +171,12 @@ namespace ArwConverter
 
         private void UpdateControls()
         {
+            if (Busy || lastOutput == null)
+            {
+                var onlyFailed = Get<CheckBox>("OnlyFailed");
+                onlyFailed.IsChecked = false;
+                onlyFailed.Visibility = Visibility.Collapsed;
+            }
             Get<Grid>("Options").IsEnabled = !Busy;
             Btn("Run").Content = cancel == null ? (InPlace ? "开始原地替换" : "开始转换") : "取消转换";
             Btn("Run").IsEnabled = cancel != null ? !cancel.IsCancellationRequested :
@@ -234,6 +246,7 @@ namespace ArwConverter
                 File = jobs[r.Index].Relative, Before = Size(r.Original), After = Size(r.Written), Action = r.Action,
                 Status = r.Verified ? (InPlace ? "✓  已替换并核验" : "✓  SHA-256 一致") : r.Status + " · " + r.Detail,
                 Hint = jobs[r.Index].Relative + "\n" + r.Detail + (r.Verified ? "\n原文件及还原文件\n" + r.InputHash : ""),
+                Failed = r.Status == "失败",
                 Color = r.Verified ? "#117055" : r.Status == "失败" ? "#B12D4A" : "#95601E"
             };
             Bar.Value = r.Index + 1;
@@ -263,29 +276,31 @@ namespace ArwConverter
                     string action = mode == Mode.Compress ? "转为无损压缩 L" : "展开为未压缩 RAW（会增加占用）";
                     string prompt = string.Format("将检查 {0} 张照片，逐张{1}。已是目标格式的照片会跳过。\n\n来源\n{2}\n\n" +
                         "每张通过往返校验后，在原路径替换文件。最终回读通过后移除旧文件，不保留永久备份。\n" +
+                        "单张失败会记录原因并继续处理下一张。\n" +
                         "请先关闭会修改原片的软件，并确认已有独立备份。\n\n确定开始原地替换吗？",
                         jobs.Count, action, string.Join("\n", inputs.Take(4)) + (inputs.Length > 4 ? "\n…" : ""));
                     if (MessageBox.Show(ui, prompt, "确认原地替换", MessageBoxButton.YesNo,
                                         MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
                 }
                 else Batch.Assign(jobs, inputs, output);
+                lastOutput = null;
                 cancel = new CancellationTokenSource();
                 var token = cancel.Token;
+                UpdateControls();
                 Bar.Maximum = jobs.Count;
                 Bar.Value = 0;
                 for (int i = 0; i < jobs.Count; i++) rows[i] = Pending(jobs[i]);
-                UpdateControls();
                 var result = await Task.Run(() => Batch.Run(jobs, output, mode, token,
                     (i, s) => ui.Dispatcher.Invoke(() => OnProgress(i, s)),
                     r => ui.Dispatcher.Invoke(() => OnFinish(r)), replace));
                 lastOutput = output;
                 Message(result.ToString());
                 Get<TextBlock>("State").ToolTip = result.Log;
-                if (result.Stopped)
+                if (result.Failed > 0)
                 {
-                    int stoppedAt = result.Failed + result.Passed + result.Skipped - 1;
-                    MessageBox.Show(ui, rows[stoppedAt].Hint + "\n\n已停止后续替换。校验记录\n" + result.Log,
-                        "原地替换已停止", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    var onlyFailed = Get<CheckBox>("OnlyFailed");
+                    onlyFailed.Content = "只看失败 (" + result.Failed + ")";
+                    onlyFailed.Visibility = Visibility.Visible;
                 }
             }
             catch (Exception ex)

@@ -80,7 +80,7 @@ namespace ArwConverter
         {
             foreach (var suffix in new[] { PartSuffix, BackupSuffix, NoteSuffix })
                 if (File.Exists(path + suffix) || Directory.Exists(path + suffix))
-                    throw new IOException("发现未清理的替换文件，已停止。请保留并核对 " + path + suffix);
+                    throw new IOException("当前照片有未清理的替换文件，请保留并核对 " + path + suffix);
         }
 
         internal void Stage(FileStream file)

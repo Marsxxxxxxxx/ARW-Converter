@@ -35,7 +35,7 @@ CSV 中的 `OriginalSHA256` 和 `RoundTripSHA256` 在成功时相同，`OutputSH
 
 ## 原地替换与中断恢复
 
-原地模式沿用 v1 内嵌还原记录。每张完成上述检查后，重新打开源文件和临时文件，核对卷、文件标识、硬链接数和两份 SHA-256，保留原修改时间，在相同目录内调用 [File.Replace](https://learn.microsoft.com/en-us/dotnet/api/system.io.file.replace?view=netframework-4.8.1)。提交期间延迟取消。程序同时核实原路径上的新文件及临时回退文件，通过后才移除旧数据。提交阶段发生异常会尝试回退，无法核实身份时会停止并保留现场。
+原地模式沿用 v1 内嵌还原记录。每张完成上述检查后，重新打开源文件和临时文件，核对卷、文件标识、硬链接数和两份 SHA-256，保留原修改时间，在相同目录内调用 [File.Replace](https://learn.microsoft.com/en-us/dotnet/api/system.io.file.replace?view=netframework-4.8.1)。提交期间延迟取消。程序同时核实原路径上的新文件及临时回退文件，通过后才移除旧数据。提交阶段发生异常会尝试回退，无法核实身份时会保留该张的现场并在 CSV 中提示人工核对。该张失败后，队列继续处理下一张。
 
 若进程被强制终止或设备掉线，以下文件可能出现。先把现存文件都复制到单独的恢复目录，暂勿重新执行替换。
 

@@ -107,7 +107,7 @@
       </Border>
       <StackPanel VerticalAlignment="Center">
         <TextBlock FontWeight="SemiBold" FontSize="25" Text="ARW Converter"/>
-        <TextBlock Foreground="#626F89" FontSize="13" Text="Sony α1  /  ILCE-1     ·     14 bit 全画幅 RAW     ·     v0.2.0"/>
+        <TextBlock Foreground="#626F89" FontSize="13" Text="Sony α1  /  ILCE-1     ·     14 bit 全画幅 RAW     ·     v0.2.1"/>
       </StackPanel>
     </DockPanel>
     <Border Grid.Row="1" Background="White" CornerRadius="13" Padding="19,15" Margin="0,0,0,14">
@@ -172,6 +172,9 @@
         <DockPanel Margin="0,0,0,12">
           <TextBlock x:Name="Policy" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="#616C85" Text="保留源文件   ·   跳过同名目标"/>
           <TextBlock x:Name="Queue" Text="转换队列   0" FontSize="16" FontWeight="SemiBold"/>
+          <CheckBox x:Name="OnlyFailed" Content="只看失败" Visibility="Collapsed" Margin="20,0,0,0"
+                    VerticalAlignment="Center" VerticalContentAlignment="Center" HorizontalAlignment="Left"
+                    Foreground="#B12D4A" Cursor="Hand" ToolTip="仅显示失败的照片。将鼠标停在对应行上可查看完整原因。"/>
         </DockPanel>
         <DataGrid x:Name="Rows" Grid.Row="1" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False"
                   CanUserReorderColumns="False" CanUserSortColumns="False" HeadersVisibility="Column" SelectionMode="Single"

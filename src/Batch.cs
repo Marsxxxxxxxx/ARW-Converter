@@ -11,10 +11,12 @@ namespace ArwConverter
     internal sealed class Job
     {
         public string Source, Relative, Target;
-        public Job(string path, string relative)
+        public readonly string ScanError;
+        public Job(string path, string relative, string scanError = null)
         {
             Source = path;
             Relative = relative;
+            ScanError = scanError;
         }
     }
 
@@ -31,11 +33,11 @@ namespace ArwConverter
         public int Passed, Failed, Skipped;
         public long Delta;
         public string Log;
-        public bool Cancelled, Stopped;
+        public bool Cancelled;
         public override string ToString()
         {
             return string.Format("{0}通过 {1}   跳过 {2}   失败 {3}   {4} {5:N1} MiB",
-                Cancelled ? "已取消   " : Stopped ? "已停止   " : "", Passed, Skipped, Failed, Delta < 0 ? "增加" : "节省",
+                Cancelled ? "已取消   " : "", Passed, Skipped, Failed, Delta < 0 ? "增加" : "节省",
                 Math.Abs(Delta) / 1048576.0);
         }
     }
@@ -67,9 +69,14 @@ namespace ArwConverter
             {
                 // If the machine lost power between the two renames the ARW
                 // may be absent. Do not silently hide the original in a .bak.
-                if (f.EndsWith(".arw" + Replacement.BackupSuffix, StringComparison.OrdinalIgnoreCase) &&
-                    !File.Exists(f.Substring(0, f.Length - Replacement.BackupSuffix.Length)))
-                    throw new IOException("存在没有对应原片的回退文件，请先核实 " + f);
+                if (f.EndsWith(".arw" + Replacement.BackupSuffix, StringComparison.OrdinalIgnoreCase))
+                {
+                    string expected = f.Substring(0, f.Length - Replacement.BackupSuffix.Length);
+                    if (!File.Exists(expected))
+                        jobs.Add(new Job(expected, prefix + expected.Substring(root.Length),
+                            "原路径缺少 ARW，请保留并核对回退文件 " + f));
+                    continue;
+                }
                 if (!Paths.Equals(Path.GetExtension(f), ".arw")) continue;
                 jobs.Add(new Job(f, prefix + f.Substring(root.Length)));
             }
@@ -96,7 +103,7 @@ namespace ArwConverter
                 }
                 else
                 {
-                    if (!File.Exists(p) || !Paths.Equals(Path.GetExtension(p), ".arw"))
+                    if (!Paths.Equals(Path.GetExtension(p), ".arw"))
                         throw new IOException("请选择 ARW 文件或文件夹 " + p);
                     jobs.Add(new Job(p, Path.GetFileName(p)));
                 }
@@ -142,7 +149,6 @@ namespace ArwConverter
                 if (!sources.Add(j.Source)) throw new IOException("输入重复，请移除嵌套的目录或文件。");
                 if (!Paths.Equals(Path.GetExtension(j.Source), ".arw") || j.Source.IndexOf(':', 2) >= 0)
                     throw new IOException("文件名不支持原地替换。");
-                Replacement.CheckClear(j.Source);
                 j.Target = j.Source;
             }
         }
@@ -167,8 +173,12 @@ namespace ArwConverter
                                        Action<string> step, bool inPlace)
         {
             step("读取原文件");
+            if (job.ScanError != null) throw new IOException(job.ScanError);
             string folder = Path.GetDirectoryName(job.Target);
             CheckParents(folder);
+            // A pending recovery belongs to this source only. Check even on a
+            // same-direction retry, before classifying the file as a skip.
+            if (inPlace) Replacement.CheckClear(job.Source);
             if (!inPlace && (File.Exists(job.Target) || Directory.Exists(job.Target)))
             {
                 r.Status = "跳过"; r.Detail = "目标已存在，未覆盖"; return;
@@ -282,11 +292,11 @@ namespace ArwConverter
                     }
                     if (r.Verified) { summary.Passed++; summary.Delta += r.Original - r.Written; }
                     else if (r.Status == "跳过") summary.Skipped++;
-                    else if (!summary.Cancelled) { summary.Failed++; summary.Stopped = inPlace; }
+                    else if (!summary.Cancelled) summary.Failed++;
                     log.WriteLine(string.Join(",", new[] { inPlace ? jobs[i].Source : jobs[i].Relative, r.Action, r.Status,
                         r.Original.ToString(), r.Written.ToString(), r.InputHash, r.OutputHash, r.ReturnHash, r.Detail }.Select(Csv)));
                     finished(r);
-                    if (summary.Cancelled || summary.Stopped) break;
+                    if (summary.Cancelled) break;
                 }
             }
             return summary;
