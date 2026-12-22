@@ -32,7 +32,7 @@ namespace ArwConverter
         private readonly ObservableCollection<QueueRow> rows = new ObservableCollection<QueueRow>();
         private string[] inputs = new string[0];
         private List<Job> jobs = new List<Job>();
-        private string suggestion = "", lastOutput;
+        private string suggestion = "", lastOutput, copyPath = "", logPath = Replacement.DefaultLogs;
         private CancellationTokenSource cancel;
         private bool scanning;
         private T Get<T>(string key) where T : class { return (T)ui.FindName(key); }
@@ -40,6 +40,7 @@ namespace ArwConverter
         private TextBox Output { get { return Get<TextBox>("Output"); } }
         private ProgressBar Bar { get { return Get<ProgressBar>("Bar"); } }
         private bool Busy { get { return scanning || cancel != null; } }
+        private bool InPlace { get { return Get<CheckBox>("InPlace").IsChecked == true; } }
 
         [STAThread]
         public static void Main(string[] args)
@@ -98,6 +99,7 @@ namespace ArwConverter
                 catch (Exception ex) { Message(ex.Message); }
             };
             Get<CheckBox>("Recursive").Click += (s, e) => { if (inputs.Length > 0) SelectFiles(inputs); };
+            Get<CheckBox>("InPlace").Click += (s, e) => ChangePolicy();
             Output.TextChanged += (s, e) => UpdateControls();
             ui.PreviewDragOver += (s, e) =>
             {
@@ -119,11 +121,35 @@ namespace ArwConverter
             };
         }
 
+        private void ChangePolicy()
+        {
+            bool replace = InPlace;
+            if (replace)
+            {
+                copyPath = Output.Text;
+                if (Get<RadioButton>("Auto").IsChecked == true) Get<RadioButton>("Compress").IsChecked = true;
+            }
+            else logPath = Output.Text;
+            lastOutput = null;
+            Get<RadioButton>("Auto").IsEnabled = !replace;
+            Get<TextBlock>("OutputLabel").Text = replace ? "报告目录" : "输出到";
+            Get<TextBlock>("Policy").Text = replace ? "原路径替换   ·   失败即停止" : "保留源文件   ·   跳过同名目标";
+            Btn("Destination").Content = replace ? "浏览报告目录" : "浏览输出目录";
+            Btn("Open").Content = replace ? "查看报告" : "打开输出";
+            Output.ToolTip = replace ? "这里只保存 CSV，照片在原路径逐张替换。" : "选择或输入独立的输出目录。";
+            Output.Text = replace ? logPath : copyPath;
+            Bar.Value = 0;
+            for (int i = 0; i < jobs.Count; i++) rows[i] = Pending(jobs[i]);
+            Message(replace ? "节省空间请选「转无损压缩 L」。再次执行同一方向会跳过已完成的照片。" :
+                "源文件保持不变，校验通过的副本保存到输出目录。");
+            UpdateControls();
+        }
+
         private void PickFolder(bool destination)
         {
             using (var dialog = new Forms.FolderBrowserDialog())
             {
-                dialog.Description = destination ? "选择独立输出目录" : "选择包含 ARW 的目录";
+                dialog.Description = destination ? (InPlace ? "选择 CSV 报告目录" : "选择独立输出目录") : "选择包含 ARW 的目录";
                 dialog.ShowNewFolderButton = destination;
                 if (dialog.ShowDialog() != Forms.DialogResult.OK) return;
                 if (destination) Output.Text = dialog.SelectedPath;
@@ -140,7 +166,7 @@ namespace ArwConverter
         private void UpdateControls()
         {
             Get<Grid>("Options").IsEnabled = !Busy;
-            Btn("Run").Content = cancel == null ? "开始转换" : "取消转换";
+            Btn("Run").Content = cancel == null ? (InPlace ? "开始原地替换" : "开始转换") : "取消转换";
             Btn("Run").IsEnabled = cancel != null ? !cancel.IsCancellationRequested :
                 !scanning && jobs.Count != 0 && !string.IsNullOrWhiteSpace(Output.Text);
             Btn("Open").IsEnabled = !Busy && lastOutput != null;
@@ -168,16 +194,19 @@ namespace ArwConverter
             {
                 string first = Path.GetFullPath(paths[0]);
                 Get<TextBox>("Source").Text = paths.Length == 1 ? first : string.Format("已选择 {0} 项", paths.Length);
-                if (Output.Text == suggestion || string.IsNullOrWhiteSpace(Output.Text))
+                if (InPlace || Output.Text == suggestion || string.IsNullOrWhiteSpace(Output.Text))
                 {
                     suggestion = Directory.Exists(first) ? (Path.GetPathRoot(first) == first ? "" : first.TrimEnd('\\') + "-ARW") :
                         Path.Combine(Path.GetDirectoryName(first), "ARW Output");
-                    Output.Text = suggestion;
+                    if (InPlace) copyPath = suggestion;
+                    else Output.Text = suggestion;
                 }
                 bool deep = Get<CheckBox>("Recursive").IsChecked == true;
                 jobs = await Task.Run(() => Batch.Scan(paths, deep));
                 foreach (var j in jobs) rows.Add(Pending(j));
-                Message(jobs.Count == 0 ? "没有找到 ARW 文件。" : "请确认转换方向与输出目录。转换完成后将生成 CSV 校验记录。");
+                Message(jobs.Count == 0 ? "没有找到 ARW 文件。" : InPlace ?
+                    "请核对源目录和固定转换方向。仅在校验通过后替换原片。" :
+                    "请确认转换方向与输出目录。转换完成后将生成 CSV 校验记录。");
             }
             catch (Exception ex) { Message(ex.GetBaseException().Message); }
             finally { scanning = false; UpdateControls(); }
@@ -203,7 +232,7 @@ namespace ArwConverter
             rows[r.Index] = new QueueRow
             {
                 File = jobs[r.Index].Relative, Before = Size(r.Original), After = Size(r.Written), Action = r.Action,
-                Status = r.Verified ? "✓  SHA-256 一致" : r.Status + " · " + r.Detail,
+                Status = r.Verified ? (InPlace ? "✓  已替换并核验" : "✓  SHA-256 一致") : r.Status + " · " + r.Detail,
                 Hint = jobs[r.Index].Relative + "\n" + r.Detail + (r.Verified ? "\n原文件及还原文件\n" + r.InputHash : ""),
                 Color = r.Verified ? "#117055" : r.Status == "失败" ? "#B12D4A" : "#95601E"
             };
@@ -215,7 +244,7 @@ namespace ArwConverter
             if (cancel != null)
             {
                 cancel.Cancel();
-                Message("正在取消，已完成的副本会保留。");
+                Message(InPlace ? "正在安全停止。已替换的文件将保留，正在提交的照片会先完成核验。" : "正在取消，已完成的副本会保留。");
                 UpdateControls();
                 return;
             }
@@ -223,11 +252,23 @@ namespace ArwConverter
             try
             {
                 string destination = Output.Text.Trim().Trim('"');
-                if (string.IsNullOrWhiteSpace(destination)) throw new IOException("请选择输出目录。");
+                if (string.IsNullOrWhiteSpace(destination)) throw new IOException(InPlace ? "请选择报告目录。" : "请选择输出目录。");
                 string output = Path.GetFullPath(destination);
-                Batch.Assign(jobs, inputs, output);
                 var mode = Get<RadioButton>("Compress").IsChecked == true ? Mode.Compress :
                     Get<RadioButton>("Expand").IsChecked == true ? Mode.Expand : Mode.Auto;
+                bool replace = InPlace;
+                if (replace)
+                {
+                    Batch.AssignInPlace(jobs, mode);
+                    string action = mode == Mode.Compress ? "转为无损压缩 L" : "展开为未压缩 RAW（会增加占用）";
+                    string prompt = string.Format("将检查 {0} 张照片，逐张{1}。已是目标格式的照片会跳过。\n\n来源\n{2}\n\n" +
+                        "每张通过往返校验后，在原路径替换文件。最终回读通过后移除旧文件，不保留永久备份。\n" +
+                        "请先关闭会修改原片的软件，并确认已有独立备份。\n\n确定开始原地替换吗？",
+                        jobs.Count, action, string.Join("\n", inputs.Take(4)) + (inputs.Length > 4 ? "\n…" : ""));
+                    if (MessageBox.Show(ui, prompt, "确认原地替换", MessageBoxButton.YesNo,
+                                        MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                }
+                else Batch.Assign(jobs, inputs, output);
                 cancel = new CancellationTokenSource();
                 var token = cancel.Token;
                 Bar.Maximum = jobs.Count;
@@ -236,10 +277,16 @@ namespace ArwConverter
                 UpdateControls();
                 var result = await Task.Run(() => Batch.Run(jobs, output, mode, token,
                     (i, s) => ui.Dispatcher.Invoke(() => OnProgress(i, s)),
-                    r => ui.Dispatcher.Invoke(() => OnFinish(r))));
+                    r => ui.Dispatcher.Invoke(() => OnFinish(r)), replace));
                 lastOutput = output;
                 Message(result.ToString());
                 Get<TextBlock>("State").ToolTip = result.Log;
+                if (result.Stopped)
+                {
+                    int stoppedAt = result.Failed + result.Passed + result.Skipped - 1;
+                    MessageBox.Show(ui, rows[stoppedAt].Hint + "\n\n已停止后续替换。校验记录\n" + result.Log,
+                        "原地替换已停止", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
             }
             catch (Exception ex)
             {

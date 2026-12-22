@@ -20,6 +20,7 @@ namespace ArwConverter
             catch (IOException) { Require(true, label); return; }
             catch (InvalidDataException) { Require(true, label); return; }
             catch (NotSupportedException) { Require(true, label); return; }
+            catch (ArgumentException) { Require(true, label); return; }
             throw new Exception("FAIL accepted " + label);
         }
 
@@ -136,11 +137,82 @@ namespace ArwConverter
                 Batch.Assign(back, new[] { dst }, rejected);
                 var failed = Batch.Run(back, rejected, Mode.Auto, CancellationToken.None, (i,s) => {}, r => {});
                 Require(failed.Failed == 1 && !File.Exists(back[0].Target), "reject modified copy");
+                ReplaceTest(src, scratch, file, hash);
             }
             finally
             {
                 Directory.Delete(scratch, true);
             }
+        }
+
+        private static void ReplaceTest(string src, string scratch, string file, byte[] original)
+        {
+            var jobs = Batch.Scan(new[] { src }, true);
+            string logs = Path.Combine(scratch, "logs");
+            string parent = Path.GetDirectoryName(file);
+            string sibling = Path.Combine(parent, "ignored.XMP");
+            var time = File.GetLastWriteTimeUtc(file);
+            Func<bool> clean = () => !Directory.EnumerateFiles(parent, "*.arwc.*").Any();
+            Func<bool> intact = () => Bytes.Hash(File.ReadAllBytes(file)).SequenceEqual(original);
+            Reject(() => Batch.AssignInPlace(jobs, Mode.Auto), "no auto-flip in place");
+            Reject(() => Batch.AssignInPlace(jobs.Concat(jobs).ToList(), Mode.Compress), "duplicate input");
+            string orphan = Path.Combine(parent, "missing.ARW.arwc.bak");
+            File.WriteAllText(orphan, "keep");
+            Reject(() => Batch.Scan(new[] { src }, true), "detect orphaned recovery file during recursive scan");
+            File.Delete(orphan);
+            File.WriteAllText(file + Replacement.BackupSuffix, "do not overwrite");
+            Reject(() => Batch.AssignInPlace(jobs, Mode.Compress), "existing recovery file");
+            Require(File.ReadAllText(file + Replacement.BackupSuffix) == "do not overwrite", "recovery file unchanged");
+            File.Delete(file + Replacement.BackupSuffix);
+            Batch.AssignInPlace(jobs, Mode.Compress);
+            using (var cts = new CancellationTokenSource())
+            {
+                var stopped = Batch.Run(jobs, logs, Mode.Compress, cts.Token, (i,s) =>
+                {
+                    if (s == "准备替换") cts.Cancel();
+                }, r => {}, true);
+                Require(stopped.Cancelled && clean() && intact(), "cancel just before swap");
+            }
+            string second = Path.Combine(parent, "z.ARW");
+            File.Copy(file, second);
+            jobs = Batch.Scan(new[] { src }, true);
+            Batch.AssignInPlace(jobs, Mode.Compress);
+            int count = 0;
+            bool injected = false;
+            Report failure = null;
+            var bad = Batch.Run(jobs, logs, Mode.Compress, CancellationToken.None, (i, s) =>
+            {
+                if (s == "替换后回读")
+                {
+                    using (var tamper = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    {
+                        tamper.Position = 8192;
+                        int value = tamper.ReadByte();
+                        tamper.Position--;
+                        tamper.WriteByte((byte)(value ^ 1));
+                        tamper.Flush(true);
+                        injected = true;
+                    }
+                }
+            }, r => { count++; failure = r; }, true);
+            if (failure != null) Console.WriteLine("Injected failure: " + failure.Detail);
+            Require(injected && bad.Stopped && count == 1 && bad.Failed == 1 && intact() && clean(),
+                    "post-swap corruption triggers full rollback and stops batch");
+            Require(Bytes.Hash(File.ReadAllBytes(second)).SequenceEqual(original), "later files unchanged");
+
+            bool single = true;
+            var ok = Batch.Run(jobs, logs, Mode.Compress, CancellationToken.None, (i,s) =>
+            {
+                if (s == "读取原文件" && !clean()) single = false;
+            }, r => {}, true);
+            Require(single && ok.Passed == 2 && clean() && !intact(), "in-place batch releases space after each image");
+            Require(File.GetLastWriteTimeUtc(file) == time && File.ReadAllText(sibling) == "untouched",
+                    "timestamp and sidecar preserved");
+            var repeated = Batch.Run(jobs, logs, Mode.Compress, CancellationToken.None, (i, s) => {}, r => {}, true);
+            Require(repeated.Skipped == 2 && clean(), "repeat compress skips completed photos");
+            var restored = Batch.Run(jobs, logs, Mode.Expand, CancellationToken.None, (i,s) => {}, r => {}, true);
+            Require(restored.Passed == 2 && intact() && clean() && Bytes.Hash(File.ReadAllBytes(second)).SequenceEqual(original),
+                    "in-place expansion restores both original files");
         }
 
         public static int Main()

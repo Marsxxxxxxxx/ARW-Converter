@@ -31,11 +31,11 @@ namespace ArwConverter
         public int Passed, Failed, Skipped;
         public long Delta;
         public string Log;
-        public bool Cancelled;
+        public bool Cancelled, Stopped;
         public override string ToString()
         {
             return string.Format("{0}通过 {1}   跳过 {2}   失败 {3}   {4} {5:N1} MiB",
-                Cancelled ? "已取消   " : "", Passed, Skipped, Failed, Delta < 0 ? "增加" : "节省",
+                Cancelled ? "已取消   " : Stopped ? "已停止   " : "", Passed, Skipped, Failed, Delta < 0 ? "增加" : "节省",
                 Math.Abs(Delta) / 1048576.0);
         }
     }
@@ -54,7 +54,7 @@ namespace ArwConverter
                 throw new IOException("请直接选择本地文件或目录，不能经由链接访问 " + path);
         }
 
-        private static void CheckParents(string path)
+        internal static void CheckParents(string path)
         {
             for (var dir = new DirectoryInfo(path); dir != null; dir = dir.Parent)
                 if (dir.Exists) NoLink(dir.FullName);
@@ -65,6 +65,11 @@ namespace ArwConverter
             NoLink(current);
             foreach (string f in Directory.EnumerateFiles(current))
             {
+                // If the machine lost power between the two renames the ARW
+                // may be absent. Do not silently hide the original in a .bak.
+                if (f.EndsWith(".arw" + Replacement.BackupSuffix, StringComparison.OrdinalIgnoreCase) &&
+                    !File.Exists(f.Substring(0, f.Length - Replacement.BackupSuffix.Length)))
+                    throw new IOException("存在没有对应原片的回退文件，请先核实 " + f);
                 if (!Paths.Equals(Path.GetExtension(f), ".arw")) continue;
                 jobs.Add(new Job(f, prefix + f.Substring(root.Length)));
             }
@@ -127,6 +132,21 @@ namespace ArwConverter
             }
         }
 
+        internal static void AssignInPlace(List<Job> jobs, Mode mode)
+        {
+            if (mode == Mode.Auto) throw new ArgumentException("原地替换需指定压缩或解压方向。");
+            if (jobs.Count == 0) throw new IOException("没有找到 ARW 文件。");
+            var sources = new HashSet<string>(Paths);
+            foreach (var j in jobs)
+            {
+                if (!sources.Add(j.Source)) throw new IOException("输入重复，请移除嵌套的目录或文件。");
+                if (!Paths.Equals(Path.GetExtension(j.Source), ".arw") || j.Source.IndexOf(':', 2) >= 0)
+                    throw new IOException("文件名不支持原地替换。");
+                Replacement.CheckClear(j.Source);
+                j.Target = j.Source;
+            }
+        }
+
         internal static byte[] ReadAll(FileStream stream)
         {
             if (stream.Length < 1024 || stream.Length > Arw.MaxBytes)
@@ -143,13 +163,13 @@ namespace ArwConverter
         }
 
         // The reverse pass consumes bytes read from the flushed output on disk.
-        // Never replace a file, including a file created by another process mid-run.
-        private static void ConvertOne(Job job, Mode mode, Report r, CancellationToken token, Action<string> step)
+        private static void ConvertOne(Job job, Mode mode, Report r, CancellationToken token,
+                                       Action<string> step, bool inPlace)
         {
             step("读取原文件");
             string folder = Path.GetDirectoryName(job.Target);
             CheckParents(folder);
-            if (File.Exists(job.Target) || Directory.Exists(job.Target))
+            if (!inPlace && (File.Exists(job.Target) || Directory.Exists(job.Target)))
             {
                 r.Status = "跳过"; r.Detail = "目标已存在，未覆盖"; return;
             }
@@ -166,6 +186,7 @@ namespace ArwConverter
                 }
                 r.Action = arw.Compressed ? "转未压缩" : "转无损 L";
                 if (arw.Restoring) r.Action += " · 还原";
+                if (inPlace) r.Action += " · 原地";
                 byte[] digest = Bytes.Hash(original);
                 r.InputHash = Bytes.Hex(digest);
                 step(r.Action);
@@ -174,13 +195,15 @@ namespace ArwConverter
                 r.OutputHash = Bytes.Hex(Bytes.Hash(converted));
                 Directory.CreateDirectory(folder);
                 CheckParents(folder);
-                string part = Path.Combine(folder, "." + Guid.NewGuid().ToString("N") + ".part");
+                var replacement = inPlace ? new Replacement(job.Source, input, converted.Length) : null;
+                string part = inPlace ? replacement.Part : Path.Combine(folder, "." + Guid.NewGuid().ToString("N") + ".part");
                 bool ownsTemp = false;
                 try
                 {
                     using (var disk = new FileStream(part, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 65536))
                     {
                         ownsTemp = true;
+                        if (inPlace) replacement.Stage(disk);
                         step("写入临时副本");
                         disk.Write(converted, 0, converted.Length);
                         disk.Flush(true);
@@ -199,15 +222,21 @@ namespace ArwConverter
                                     "往返 SHA-256 不一致，拒绝输出。");
                     }
                     token.ThrowIfCancellationRequested();
-                    File.Move(part, job.Target);
+                    if (inPlace)
+                    {
+                        input.Dispose();
+                        replacement.Commit(r, token, step);
+                    }
+                    else File.Move(part, job.Target);
                     ownsTemp = false;
                     r.Written = converted.Length;
                     r.Status = "通过";
-                    r.Detail = "SHA-256 一致";
+                    r.Detail = inPlace ? "已原地替换，往返和最终文件 SHA-256 一致" : "SHA-256 一致";
                 }
                 finally
                 {
-                    if (ownsTemp) File.Delete(part);
+                    if (ownsTemp && inPlace) replacement.CleanBeforeCommit();
+                    else if (ownsTemp) File.Delete(part);
                 }
             }
         }
@@ -219,12 +248,14 @@ namespace ArwConverter
         }
 
         internal static Summary Run(List<Job> jobs, string output, Mode mode, CancellationToken token,
-                                    Action<int, string> progress, Action<Report> finished)
+                                    Action<int, string> progress, Action<Report> finished, bool inPlace = false)
         {
+            if (inPlace && (mode == Mode.Auto || jobs.Any(j => !Paths.Equals(j.Source, j.Target))))
+                throw new ArgumentException("原地替换方向或目标无效。");
             Directory.CreateDirectory(output);
             CheckParents(output);
             var summary = new Summary();
-            summary.Log = Path.Combine(Path.GetFullPath(output), "ARW-" +
+            summary.Log = Path.Combine(Path.GetFullPath(output), (inPlace ? "ARW-in-place-" : "ARW-") +
                 DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" +
                 Guid.NewGuid().ToString("N").Substring(0, 8) + ".csv");
             using (var log = new StreamWriter(new FileStream(summary.Log, FileMode.CreateNew,
@@ -238,7 +269,7 @@ namespace ArwConverter
                     var r = new Report { Index = i };
                     try
                     {
-                        ConvertOne(jobs[i], mode, r, token, s => progress(r.Index, s));
+                        ConvertOne(jobs[i], mode, r, token, s => progress(r.Index, s), inPlace);
                     }
                     catch (OperationCanceledException)
                     {
@@ -251,11 +282,11 @@ namespace ArwConverter
                     }
                     if (r.Verified) { summary.Passed++; summary.Delta += r.Original - r.Written; }
                     else if (r.Status == "跳过") summary.Skipped++;
-                    else if (!summary.Cancelled) summary.Failed++;
-                    log.WriteLine(string.Join(",", new[] { jobs[i].Relative, r.Action, r.Status,
+                    else if (!summary.Cancelled) { summary.Failed++; summary.Stopped = inPlace; }
+                    log.WriteLine(string.Join(",", new[] { inPlace ? jobs[i].Source : jobs[i].Relative, r.Action, r.Status,
                         r.Original.ToString(), r.Written.ToString(), r.InputHash, r.OutputHash, r.ReturnHash, r.Detail }.Select(Csv)));
                     finished(r);
-                    if (summary.Cancelled) break;
+                    if (summary.Cancelled || summary.Stopped) break;
                 }
             }
             return summary;

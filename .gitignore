@@ -2,6 +2,9 @@
 /obj/
 /.work/
 /artifacts/
+/logs/
+*.arwc.bak
+*.arwc.pending
 /.vs/
 *.user
 *.suo

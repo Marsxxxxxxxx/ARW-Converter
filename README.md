@@ -2,7 +2,7 @@
 
 Batch conversion between **Uncompressed RAW** and **Lossless Compressed RAW (L)** for the original Sony α1 (ILCE-1). Windows x64, Chinese desktop interface and command line. Both formats stay in `.ARW`. Every output is read back, reversed and checked against the SHA-256 of the entire source file before it receives its final name.
 
-**0.1.0 · 实验版**　适用于初代 Sony α1 全画幅 14 位照片。转换在本机完成，源文件始终以只读方式打开。建议先用副本测试自己的拍摄设置和显影软件，并保留独立备份。
+**0.2.0 · 实验版**　适用于初代 Sony α1 全画幅 14 位照片。默认保留原件并另存。可选逐张原地替换，减少批量处理时的空间需求。建议先用副本测试自己的拍摄设置和显影软件，并保留独立备份。
 
 ## 快速开始
 
@@ -21,9 +21,20 @@ Batch conversion between **Uncompressed RAW** and **Lossless Compressed RAW (L)*
 
 **还原原文件**时，将未经修改的转换副本作为输入，选择自动互转，输出到新的空目录。程序识别内置还原记录，重建最初的文件并核对其 SHA-256。无需最初的源文件、CSV 或其他配套文件。还原针对文件内容，文件名、磁盘时间、权限和其他文件系统属性不在核对范围内。
 
+## 逐张原地替换
+
+磁盘空间有限时，先选 **转无损压缩 L**，再勾选 **逐张原地替换**。勾选后「输出到」改为「报告目录」，照片仍写回各自原来的路径。「开始原地替换」会显示方向、来源和待检查数量，确认后才开始修改。
+
+- 只处理明确指定的一个方向。重复相同方向会跳过已是目标格式的文件。复制模式仍支持自动互转。
+- 每次只写一张临时 ARW，在源文件所在目录中暂存。写入前要求可用空间至少为实际目标文件大小加 1 MiB，并需为文件系统和日志留出余量。解压时文件会增大。
+- 临时文件通过往返检查后，程序再次核对源文件标识、源哈希和候选文件哈希。替换时暂留旧文件，重新从原路径核验新文件，且旧文件与源哈希匹配后才删除临时回退文件。**完成后不留永久备份**。
+- 仅支持本地 NTFS 普通文件。拒绝只读文件、硬链接和重解析点。启动前请关闭会写入原片的程序。处理期间不要移动目录、拔出存储设备或强制结束程序。
+- 已完成的替换在取消后保留。取消时若已进入替换阶段，先完成本张核验或尝试回退。遇到失败立即停止后续替换，查看报告再决定如何处理。
+- 若出现断电或因占用而无法回退，请保留同名的 `.arwc.bak`、`.arwc.part` 和 `.arwc.pending`。先在其他位置备份这些文件及原路径上的文件，按 [恢复说明](FORMAT.md) 核验后再继续。
+
 ## 文件保护
 
-- 输入与输出目录必须分离。原件不会被覆盖或删除。若已存在同名目标，程序直接跳过，并在报告中注明。跳过不代表该目标已通过验证。
+- 另存模式要求输入与输出目录分离。原件不会被覆盖或删除。若已存在同名目标，程序直接跳过，并在报告中注明。跳过不代表该目标已通过验证。
 - 写入临时文件并刷盘后，回读其内容，核对写入前后的 SHA-256。再从回读的副本反向转换，以原文件的长度和 SHA-256 验证结果。全部通过才会把临时文件重命名为目标 ARW。
 - 可取消批次。已完成的文件保留，当前临时文件会清理。断电等异常中止后可能留下 `.part`，它不是已校验的成品。
 - 请勿让第三方软件重写转换副本的元数据或重新保存 ARW。修改可能使还原信息失效。建议将编辑信息放在目录数据库或 XMP 文件中。程序不会复制或修改现有 XMP、HIF 和 JPEG。
@@ -40,6 +51,13 @@ Run `build.cmd` from the repository root. Use separate input and output director
 ```
 
 退出码为 `0` 全部通过，`1` 至少一张失败，`2` 参数或批次错误，`3` 有跳过且无失败，`130` 取消。命令行只有指定 `--recursive` 才会扫描子目录。
+
+**In-place mode replaces the selected files and keeps no permanent backup.** Use a fixed direction and keep an independent backup. The CLI starts immediately with `--in-place`. It rejects `auto` or `-o` in this mode. Reports default to the `logs` folder beside the executable. Use `--log-dir` to put them elsewhere.
+
+```powershell
+.\bin\arw.exe compress --in-place --recursive --log-dir "D:\Reports" "D:\TestCopies"
+.\bin\arw.exe expand --in-place --log-dir "D:\Reports" "D:\TestCopies\One.ARW"
+```
 
 ## 支持范围与实测
 
