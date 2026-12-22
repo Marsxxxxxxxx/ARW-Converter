@@ -1,0 +1,210 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ARW Converter" Width="970" Height="720" MinWidth="820" MinHeight="605"
+        Background="#F3F5FA" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14"
+        Foreground="#202942" WindowStartupLocation="CenterScreen" AllowDrop="True"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+  <Window.Resources>
+    <Style TargetType="Button">
+      <Setter Property="Foreground" Value="#35405D"/>
+      <Setter Property="Background" Value="#F7F8FC"/>
+      <Setter Property="BorderBrush" Value="#D9DEEA"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Padding" Value="16,8"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="shell" Background="{TemplateBinding Background}" BorderThickness="1"
+                    BorderBrush="{TemplateBinding BorderBrush}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" RecognizesAccessKey="True"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="shell" Property="BorderBrush" Value="#776EE8"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="shell" Property="Opacity" Value=".74"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="shell" Property="Opacity" Value=".5"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="RadioButton">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="bg" CornerRadius="6" Padding="16,8" Background="Transparent"
+                    Cursor="Hand" TextElement.Foreground="#556380">
+              <ContentPresenter HorizontalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bg" Property="Background" Value="#E2E6F3"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="bg" Property="Background" Value="#5D54CF"/>
+                <Setter TargetName="bg" Property="TextElement.Foreground" Value="White"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="bg" Property="TextElement.FontWeight" Value="Bold"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="TextBox">
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Padding" Value="8,3"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="#3F4D68"/>
+    </Style>
+    <Style TargetType="DataGridColumnHeader">
+      <Setter Property="Background" Value="#F2F5FB"/>
+      <Setter Property="Foreground" Value="#55617D"/>
+      <Setter Property="Padding" Value="13,9"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="FontSize" Value="13"/>
+    </Style>
+    <Style TargetType="DataGridCell">
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="DataGridCell">
+            <Border Background="{TemplateBinding Background}" Padding="12,7">
+              <ContentPresenter VerticalAlignment="Center"/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="DataGridRow">
+      <Setter Property="ToolTip" Value="{Binding Hint}"/>
+      <Style.Triggers>
+        <Trigger Property="IsSelected" Value="True">
+          <Setter Property="Background" Value="#EAE8FF"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="Clip" TargetType="TextBlock">
+      <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </Style>
+  </Window.Resources>
+  <Grid Margin="26,21">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <DockPanel Margin="0,0,0,17">
+      <Border Background="#5D54CF" Width="50" Height="50" CornerRadius="14" Margin="0,0,14,0">
+        <Canvas Width="36" Height="36">
+          <Ellipse Width="32" Height="32" Canvas.Left="2" Canvas.Top="2" Stroke="#EEEFFF" StrokeThickness="2"/>
+          <Path Stroke="#FFFFFF" StrokeThickness="2.1" StrokeLineJoin="Round"
+                Data="M13 3 L24 19 M29 7 L20 25 M34 19 L14 25 M23 33 L12 17 M7 29 L16 11 M2 17 L22 11"/>
+        </Canvas>
+      </Border>
+      <Border Background="#DCF4EB" CornerRadius="15" Padding="13,7" DockPanel.Dock="Right" VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal">
+          <Path Stroke="#187354" StrokeThickness="1.7" VerticalAlignment="Center" Margin="0,0,7,0"
+                Data="M7 1 L13 3 L13 8 Q13 12 7 15 Q1 12 1 8 L1 3 Z M4 7 L6.5 9.5 L10 5.5"/>
+          <TextBlock Text="SHA-256 往返校验" Foreground="#196A54" FontSize="13" FontWeight="SemiBold"/>
+        </StackPanel>
+      </Border>
+      <StackPanel VerticalAlignment="Center">
+        <TextBlock FontWeight="SemiBold" FontSize="25" Text="ARW Converter"/>
+        <TextBlock Foreground="#626F89" FontSize="13" Text="Sony α1  /  ILCE-1     ·     14 bit 全画幅 RAW"/>
+      </StackPanel>
+    </DockPanel>
+    <Border Grid.Row="1" Background="White" CornerRadius="13" Padding="19,15" Margin="0,0,0,14">
+      <Grid x:Name="Options">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="83"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/><RowDefinition Height="12"/>
+          <RowDefinition Height="38"/><RowDefinition Height="10"/><RowDefinition Height="38"/>
+        </Grid.RowDefinitions>
+        <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="转换方向"/>
+        <Border Grid.Column="1" Grid.ColumnSpan="2" Background="#EFF1F8" Padding="3" CornerRadius="8" HorizontalAlignment="Left">
+          <StackPanel Orientation="Horizontal">
+            <RadioButton x:Name="Auto" Content="自动互转" IsChecked="True" ToolTip="未压缩转无损 L，无损 L 转未压缩"/>
+            <RadioButton x:Name="Compress" Content="转无损压缩 L" ToolTip="只转换未压缩的文件"/>
+            <RadioButton x:Name="Expand" Content="转未压缩" ToolTip="只转换无损压缩 L 文件"/>
+          </StackPanel>
+        </Border>
+        <CheckBox x:Name="Recursive" Grid.Column="2" Content="包含子文件夹" IsChecked="True"
+                  VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="#46516A"/>
+        <TextBlock Grid.Row="2" Text="源文件" VerticalAlignment="Center" FontWeight="SemiBold"/>
+        <Border Grid.Row="2" Grid.Column="1" Background="#F6F8FC" CornerRadius="6">
+          <TextBox x:Name="Source" ToolTip="可粘贴文件夹或文件路径，按 Enter 扫描" AutomationProperties.Name="源文件"/>
+        </Border>
+        <Border Grid.Row="2" Grid.Column="1" IsHitTestVisible="False" Padding="10,0">
+          <TextBlock Text="拖入文件或粘贴路径后按 Enter" Foreground="#63718D" VerticalAlignment="Center">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock">
+                <Setter Property="Visibility" Value="Collapsed"/>
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding Text, ElementName=Source}" Value="">
+                    <Setter Property="Visibility" Value="Visible"/>
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
+        </Border>
+        <StackPanel Grid.Row="2" Grid.Column="2" Orientation="Horizontal">
+          <Button x:Name="Files" Content="选文件" Margin="9,0,0,0"/>
+          <Button x:Name="Folder" Content="选文件夹" Margin="8,0,0,0"/>
+        </StackPanel>
+        <TextBlock Grid.Row="4" Text="输出到" VerticalAlignment="Center" FontWeight="SemiBold"/>
+        <Border Grid.Row="4" Grid.Column="1" Background="#F6F8FC" CornerRadius="6" BorderBrush="#E2E5F0" BorderThickness="1">
+          <TextBox x:Name="Output" AutomationProperties.Name="输出目录" ToolTip="选择或输入独立的输出目录，自动保留相对路径"/>
+        </Border>
+        <Button Grid.Row="4" Grid.Column="2" x:Name="Destination" Content="浏览输出目录" Margin="9,0,0,0"/>
+      </Grid>
+    </Border>
+    <Border Grid.Row="2" CornerRadius="13" Background="White" Padding="18,13,18,10">
+      <Grid>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,12">
+          <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="#616C85" Text="保留源文件   ·   跳过同名目标"/>
+          <TextBlock x:Name="Queue" Text="转换队列   0" FontSize="16" FontWeight="SemiBold"/>
+        </DockPanel>
+        <DataGrid x:Name="Rows" Grid.Row="1" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False"
+                  CanUserReorderColumns="False" CanUserSortColumns="False" HeadersVisibility="Column" SelectionMode="Single"
+                  Background="White" BorderThickness="0" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#EEF1F8"
+                  EnableRowVirtualization="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled" RowHeight="38" FontSize="13">
+          <DataGrid.Resources>
+            <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#EAE8FF"/>
+            <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#202942"/>
+          </DataGrid.Resources>
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="文件" Binding="{Binding File}" Width="2.6*" ElementStyle="{StaticResource Clip}"/>
+            <DataGridTextColumn Header="操作" Binding="{Binding Action}" Width="1.5*" ElementStyle="{StaticResource Clip}"/>
+            <DataGridTextColumn Header="原大小" Binding="{Binding Before}" Width="105"/>
+            <DataGridTextColumn Header="转换后" Binding="{Binding After}" Width="105"/>
+            <DataGridTemplateColumn Header="校验结果" Width="2.2*">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate><TextBlock Text="{Binding Status}" Foreground="{Binding Color}" TextTrimming="CharacterEllipsis"/></DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+          </DataGrid.Columns>
+        </DataGrid>
+        <StackPanel Grid.Row="1" x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,32,0,0">
+          <Path Fill="#E5E4FF" StrokeThickness="1.7" Stroke="#766CDC" StrokeLineJoin="Round" HorizontalAlignment="Center"
+                Data="M1 6 Q1 2 5 2 H17 L22 7 H39 Q43 7 43 11 V30 Q43 34 39 34 H5 Q1 34 1 30 Z M14 18 H30 L26 14 M30 24 H14 L18 28"/>
+          <TextBlock Text="拖入照片开始" HorizontalAlignment="Center" FontWeight="SemiBold" FontSize="17" Margin="0,11,0,5"/>
+          <TextBlock Text="支持批量选择 .ARW 文件和文件夹" Foreground="#67738B" HorizontalAlignment="Center"/>
+        </StackPanel>
+      </Grid>
+    </Border>
+    <Grid Grid.Row="3" Margin="0,17,0,0">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <StackPanel VerticalAlignment="Center" Margin="1,0,17,0">
+        <TextBlock x:Name="State" Text="通过校验的副本会保存到输出目录。" TextTrimming="CharacterEllipsis" FontSize="13" Foreground="#485672"/>
+        <ProgressBar x:Name="Bar" Minimum="0" Maximum="1" Value="0" Height="5" Margin="0,9,0,0"
+                     Background="#DFE4F0" BorderThickness="0" Foreground="#645BDB"/>
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal">
+        <Button x:Name="Open" Content="打开输出" Margin="0,0,10,0" IsEnabled="False"/>
+        <Button x:Name="Run" Content="开始转换" IsEnabled="False" MinWidth="137" Background="#5D54CF" Foreground="White"
+                BorderBrush="#5D54CF" FontWeight="SemiBold" Padding="16,12"/>
+      </StackPanel>
+    </Grid>
+  </Grid>
+</Window>
